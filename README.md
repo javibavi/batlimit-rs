@@ -41,15 +41,16 @@ cargo run -- set 80
 
 ## Project Structure
 
+- `src/error.rs` — Structured error types (`BatlimitError`)
 - `src/lib.rs` — Battery discovery and sysfs reading/parsing
-- `src/main.rs` — CLI definition (`clap`) and output formatting
+- `src/main.rs` — CLI definition (`clap`), exit codes, and output formatting
 
 ## Roadmap
 
 ### 1. Core Status & CLI Foundations
 - [x] Dynamic battery discovery under `/sys/class/power_supply`
 - [x] Basic `status` output (status, capacity, start/stop thresholds)
-- [ ] Structured error types (using `thiserror`) and cleaner exit codes
+- [x] Structured error types (using `thiserror`) and cleaner exit codes
 - [ ] Unit tests using mock sysfs directory trees
 
 ### 2. Battery Health & Detailed Metrics
