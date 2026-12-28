@@ -1,0 +1,32 @@
+# Build artifacts
+/target/
+*.pdb
+
+# Cargo / rustfmt backup files
+**/*.rs.bk
+# Note: Cargo.lock is intentionally tracked because this crate builds a binary.
+
+# Testing, coverage, and profiling outputs
+lcov.info
+*.profraw
+*.profdata
+tarpaulin-report.html
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# Editors and IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
