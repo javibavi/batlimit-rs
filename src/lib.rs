@@ -122,3 +122,116 @@ pub fn discover_batteries(base_dir: &Path) -> Result<Vec<PathBuf>, BatlimitError
     // Return the vector of discovered battery names
     Ok(batteries)
 }
+
+// Unit tests for the battery discovery and information reading functions
+#[cfg(test)]
+// Use the `tempfile` crate to create temporary directories for testing
+mod tests {
+    // Import the necessary modules and functions for testing
+    use super::*;
+    use std::fs;
+    use tempfile::tempdir;
+
+    #[test]
+    // Test the discovery of system batteries, ensuring that only valid batteries are returned
+    fn discover_filters_and_sorts_system_batteries() {
+        let dir = tempdir().unwrap();
+        let base = dir.path();
+
+        // Valid system battery (BAT1 created first to verify sorting)
+        let bat1 = base.join("BAT1");
+        fs::create_dir(&bat1).unwrap();
+        fs::write(bat1.join("type"), "Battery\n").unwrap();
+        // Deliberately omit `scope` to test older-kernel behavior
+
+        let bat0 = base.join("BAT0");
+        fs::create_dir(&bat0).unwrap();
+        fs::write(bat0.join("type"), "Battery\n").unwrap();
+        fs::write(bat0.join("scope"), "System\n").unwrap();
+        fs::write(bat0.join("present"), "1\n").unwrap();
+
+        // Peripheral battery (should be skipped)
+        let mouse = base.join("hidpp_battery_0");
+        fs::create_dir(&mouse).unwrap();
+        fs::write(mouse.join("type"), "Battery\n").unwrap();
+        fs::write(mouse.join("scope"), "Device\n").unwrap();
+
+        // AC adapter (should be skipped)
+        let ac = base.join("AC");
+        fs::create_dir(&ac).unwrap();
+        fs::write(ac.join("type"), "Mains\n").unwrap();
+
+        // Empty bay (should be skipped)
+        let empty = base.join("BAT2");
+        fs::create_dir(&empty).unwrap();
+        fs::write(empty.join("type"), "Battery\n").unwrap();
+        fs::write(empty.join("scope"), "System\n").unwrap();
+        fs::write(empty.join("present"), "0\n").unwrap();
+
+        // Non-directory entry (should be skipped)
+        fs::write(base.join("README"), "not a dir\n").unwrap();
+
+        let found = discover_batteries(base).unwrap();
+        assert_eq!(found, vec![bat0, bat1]);
+    }
+
+    // Test reading battery information from a uevent file and optional threshold files
+    #[test]
+    fn read_info_parses_uevent_and_optional_thresholds() {
+        let dir = tempdir().unwrap();
+        let bat = dir.path().join("BAT0");
+        fs::create_dir(&bat).unwrap();
+
+        fs::write(
+            bat.join("uevent"),
+            "POWER_SUPPLY_NAME=BAT0\nPOWER_SUPPLY_STATUS=Not charging\nPOWER_SUPPLY_CAPACITY=62\n",
+        )
+        .unwrap();
+        fs::write(bat.join("charge_control_end_threshold"), "40\n").unwrap();
+
+        let info = read_battery_info(&bat).unwrap();
+        assert_eq!(info.name, "BAT0");
+        assert_eq!(info.status.as_deref(), Some("Not charging"));
+        assert_eq!(info.capacity, Some(62));
+        assert_eq!(info.start_threshold, None);
+        assert_eq!(info.stop_threshold, Some(40));
+    }
+
+    // Test reading battery information when uevent has fallback names and invalid values
+    #[test]
+    fn read_info_handles_fallback_names_and_bad_values() {
+        let dir = tempdir().unwrap();
+        let bat = dir.path().join("BAT0");
+        fs::create_dir(&bat).unwrap();
+
+        fs::write(
+            bat.join("uevent"),
+            "POWER_SUPPLY_NAME=BAT0\nPOWER_SUPPLY_CAPACITY=invalid\n",
+        )
+        .unwrap();
+        fs::write(bat.join("charge_start_threshold"), "20\n").unwrap();
+        fs::write(bat.join("charge_stop_threshold"), "80\n").unwrap();
+
+        let info = read_battery_info(&bat).unwrap();
+        assert_eq!(info.capacity, None);
+        assert_eq!(info.start_threshold, Some(20));
+        assert_eq!(info.stop_threshold, Some(80));
+    }
+
+    // Test reading battery information when the uevent file is missing, expecting an error
+    #[test]
+    fn read_info_errors_when_uevent_missing() {
+        let dir = tempdir().unwrap();
+        let bat = dir.path().join("BAT0");
+        fs::create_dir(&bat).unwrap();
+
+        let err = read_battery_info(&bat).unwrap_err();
+        assert!(matches!(err, BatlimitError::Io { .. }));
+    }
+
+    #[test]
+    fn discover_errors_on_nonexistent_dir() {
+        let err = discover_batteries(Path::new("/definitely/does/not/exist")).unwrap_err();
+        assert!(matches!(err, BatlimitError::Io { .. }));
+    }
+}
