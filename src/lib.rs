@@ -1,6 +1,21 @@
+// Keep the `error` module private and re-export `BatlimitError` at the crate root
+// so callers can import it directly as `batlimit_rs::BatlimitError`.
+mod error;
+pub use error::BatlimitError;
+
 use std::collections::HashMap;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
+
+/// Maps an `io::Error` on a sysfs path into a `BatlimitError` so callers
+/// know which path failed and can distinguish permission errors from other I/O failures.
+fn map_io_err(path: PathBuf, source: io::Error) -> BatlimitError {
+    match source.kind() {
+        io::ErrorKind::PermissionDenied => BatlimitError::PermissionDenied(path),
+        _ => BatlimitError::Io { path, source },
+    }
+}
 
 #[derive(Debug, Clone)]
 // Struct to hold battery information
@@ -13,20 +28,17 @@ pub struct BatteryInfo {
 }
 
 // Constants for power supply directory and threshold files
-const POWER_SUPPLY_DIR: &str = "/sys/class/power_supply";
-const START_THRESHOLD_FILES: &[&str] = &[
-    "charge_control_start_threshold",
-    "charge_start_threshold",
-];
-const STOP_THRESHOLD_FILES: &[&str] = &[
-    "charge_control_end_threshold",
-    "charge_stop_threshold",
-];
+const START_THRESHOLD_FILES: &[&str] =
+    &["charge_control_start_threshold", "charge_start_threshold"];
+const STOP_THRESHOLD_FILES: &[&str] = &["charge_control_end_threshold", "charge_stop_threshold"];
 
 // Function to read the battery information for a given battery name
-pub fn read_battery_info(battery_dir: &Path) -> std::io::Result<BatteryInfo> {
+pub fn read_battery_info(battery_dir: &Path) -> Result<BatteryInfo, BatlimitError> {
     // 1. Read and parse uevent into a quick lookup map
-    let uevent_text = fs::read_to_string(battery_dir.join("uevent"))?;
+    // (Keep the path in a binding so we can attach it to `BatlimitError` if reading fails.)
+    let uevent_path = battery_dir.join("uevent");
+    let uevent_text =
+        fs::read_to_string(&uevent_path).map_err(|source| map_io_err(uevent_path, source))?;
     let uevent: HashMap<&str, &str> = uevent_text
         .lines()
         .filter_map(|line| line.split_once('='))
@@ -69,15 +81,19 @@ fn read_trimmed(path: &Path) -> Option<String> {
     fs::read_to_string(path).ok().map(|s| s.trim().to_string())
 }
 
-// Discover batteries in the system dynamically by checking the /sys/class/power_supply/ directory
-pub fn discover_batteries() -> std::io::Result<Vec<PathBuf>> {
+// Discover batteries in the system dynamically by checking the given power supply directory
+pub fn discover_batteries(base_dir: &Path) -> Result<Vec<PathBuf>, BatlimitError> {
     // Initialize an empty vector to hold the names of discovered batteries
     let mut batteries = Vec::new();
 
-    // Iterate over the entries in the /sys/class/power_supply directory
-    for entry in fs::read_dir(POWER_SUPPLY_DIR)? {
+    // Iterate over the entries in the power supply directory, attaching `base_dir` to any I/O error
+    let entries =
+        fs::read_dir(base_dir).map_err(|source| map_io_err(base_dir.to_path_buf(), source))?;
+    for entry in entries {
         // Get the path of the current entry
-        let path = entry?.path();
+        let path = entry
+            .map_err(|source| map_io_err(base_dir.to_path_buf(), source))?
+            .path();
 
         if !path.is_dir() {
             continue; // Skip if it's not a directory
