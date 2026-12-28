@@ -51,7 +51,7 @@ cargo run -- set 80
 - [x] Dynamic battery discovery under `/sys/class/power_supply`
 - [x] Basic `status` output (status, capacity, start/stop thresholds)
 - [x] Structured error types (using `thiserror`) and cleaner exit codes
-- [ ] Unit tests using mock sysfs directory trees
+- [x] Unit tests using mock sysfs directory trees
 
 ### 2. Battery Health & Detailed Metrics
 - [ ] Health / wear calculation from design vs. full-charge capacity
